@@ -205,6 +205,21 @@ Rules:
 - **Merged already**: skip. `#1073`, `#1261`, `#1262`, `#1034`, `#755`, `#1127`,
   `#264`, `#1135`, `#578`, `#91`, `#707`, `#1245`, `#150`, `#232`, `#367`,
   `#358` are in `b3f5018`.
+- **Superseded already**: an *open* PR can still be dead code — `main` may have
+  implemented the same idea, better. Check before spending benchmark time:
+
+  ```sh
+  git merge-base upstream/main <pr-head>                    # the PR's real base
+  git log upstream/main -S "<symbol the PR introduces>" -- ds4.c
+  git show upstream/main:ds4.c | grep -n "<touched region>"
+  ```
+
+  Trial #1041 burned an hour of wrong conclusions before this check.
+- **Comparison base**: build the control at the PR's **merge-base**, not at
+  current `main`. A PR based N commits back differs from `main` for reasons
+  that have nothing to do with the PR — #1041 was 351 commits behind and
+  produced a fake 2.37 logit drift, which looked exactly like a correctness
+  bug. Compare against `main` only after rebasing the PR onto it.
 - **Conflicts**: if the PR is more than a few hundred commits old, note the
   rebase cost and the files it touches before spending a day on it. A 200k-line
   diff (#1090) or a 277k-line diff (#652) is a review problem first.
@@ -269,6 +284,9 @@ python3 gguf-tools/quality-testing/compare_frontier_logits.py \
   --model "$GGUF" --backend metal --quality false --quant-bits 2 --vocab 129280 \
   --output /tmp/campaign/pr-N/frontiers.json
 ```
+
+**Compare against the merge-base build, not against `main`** (see Phase 1).
+A stale PR compared to `main` fails this gate for reasons unrelated to its code.
 
 Exit 0 means every float32 logit matched bit for bit. Exit 1 prints
 `identical` / `drift` / `invalid` with full-vector hashes and max abs delta —
@@ -491,7 +509,14 @@ and every later PR is cheaper because the baseline is frozen.
    up before timing.
 9. **Old PRs rot**: 890 PRs over a long history means most open ones conflict.
    Record rebase cost as part of the trial, before the benchmark time.
-10. **Do not gate on `--logprob-vectors` or `score_official` for V4.1.** Wrong
+10. **`/tmp` is a symlink on macOS.** `ds4_agent_test` asserts the shell-reported
+    cwd appears in tool output; running from `/tmp/...` gives 2 spurious failures
+    (`/tmp` vs `/private/tmp`). Keep the campaign under a real path.
+11. **`--dump-frontier-logits-dir` does not create its directory** — `mkdir -p` first.
+12. **`ds4-bench` requires `--ctx-alloc > ctx-max + gen-tokens`.** Omit it and the
+    default is `ctx-max + gen-tokens + 1`; pass that exact number as the
+    comparator's `--ctx`.
+13. **Do not gate on `--logprob-vectors` or `score_official` for V4.1.** Wrong
    checkpoint = invalid test, and a passing line would be meaningless.
 
 ---
@@ -572,6 +597,10 @@ awk -F, 'FNR>1 && $3=="2048"{print FILENAME, $6, $9}' "$OUT"/*.csv
 ```
 
 ## Appendix B — trial log template
+
+`plans/trial-log.tsv` holds the running log and `plans/pr-NNNN.md` one report per
+PR; `plans/pr-1041.md` is the worked example.
+
 
 ```
 # trial log — DeepSeek V4.1 Flash 1017, M3 Max 128 GB, ds41f-q2, streamed

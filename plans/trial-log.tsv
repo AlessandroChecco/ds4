@@ -1,0 +1,2 @@
+pr	date	base_commit	pr_head	quant	ctx	gen_base	gen_pr	dgen	pf_base	pf_pr	dpf	logits	tests	verdict	note
+1041	2026-11-29	b3f5018	fdbf7f2	iq2_xxs/q2_k	8257	17.37	n/a	n/a	80.6	n/a	n/a	identical@base	all pass	superseded	already in main (#1034 + #1261 + queued_head); cherry-pick conflicts because main generalised the same code
