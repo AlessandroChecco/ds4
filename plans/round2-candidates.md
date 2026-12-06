@@ -109,12 +109,51 @@ by the PR. Bigger diff in the Metal sources.
 
 13 files, +1456/−127.
 
+### What the #1389 discussion adds (checked 2026-12-06)
+
+The thread is not a formality — it moved the branch:
+
+- **A cache bug was found in real agent use.** Flor1an-B ran the PR on an M5 Max
+  128 GB (Q8 GGUF, benchmark plus OpenCode sessions) and hit a live KV miss with
+  `reason=token-mismatch`: the previous answer decoded to the same bytes but with
+  a different token split, so the server discarded a 20 480-token checkpoint and
+  replayed from zero (12.9 s wasted). The author folded in the fix and then made
+  the loader **check a checkpoint's saved token IDs before restoring it**
+  (`15130f3`, `c887055`). Re-validated on the same machine: 20 805/20 480 entries
+  are now rejected by token IDs without loading payloads, the 16 384 checkpoint
+  is restored, and the turn prefills 4 435 tokens (3.1 s) instead of replaying.
+- **A gap remains, and it is #1392.** Continued checkpoints are almost never
+  written during agent tool loops because prefill steps over the frontier — the
+  same session grew 16 384 → 67 225 tokens with no continued checkpoint. That is
+  exactly the bug #1392 fixes, so for agent use take both.
+- **The maintainer published weights for this branch.** 
+  [`antirez/qwen4-35b-a3b-gguf`](https://huggingface.co/antirez/qwen4-35b-a3b-gguf)
+  holds one file, `Qwen4-35B-A3B-Q4_K-Routed-BF16.gguf`: **60.86 GiB** including
+  the 38.15 GiB BF16 n-gram table, Q4_K routed gate/up/down in all 40 trunk
+  layers and the MTP layer, everything else byte-for-byte BF16. Smaller than this
+  PR's own Q8 (74.14 GiB), and tested by the maintainer on M5 Max, DGX Spark and
+  Gorgon Halo.
+- **Two holes in those instructions.** The README says to run from the
+  "`qwen4-35b` branch", but no such branch exists on `antirez/ds4` — the branch
+  with that name is **this PR's head, `m3ftwz:qwen4-35b`**. It also mentions
+  `--ngrams-in-ram`, which exists neither in the PR head nor in `main`. So the
+  official README points at this PR but describes a slightly different build, and
+  whether this loader accepts the official Q4_K file is **unverified** (#1393 is
+  the PR known to run it).
+
 ### Recommendation
 
-**#1389 first.** It is self-contained, ships a download target, was validated
-against llama.cpp, and its benchmark is *this* GPU family. Then treat #1393 as
-an optional follow-up: port `metal/qwen4.metal` + the `ds4_gpu.h`/`ds4_metal.m`
-hooks onto #1389 rather than merging both. Do not merge both as-is.
+**#1389 first**, plus **#1392** for the checkpoint gap the same reviewer found.
+It is self-contained, ships a download target, was validated against llama.cpp
+and by a second tester on an M5 Max 128 GB, and the bug that testing exposed is
+fixed on the head. Then treat #1393 as an optional follow-up: port
+`metal/qwen4.metal` + the `ds4_gpu.h`/`ds4_metal.m` hooks onto #1389 rather than
+merging both. Do not merge both as-is.
+
+Before spending the 60 GiB download, ask on the PR whether the official
+`Qwen4-35B-A3B-Q4_K-Routed-BF16.gguf` loads and where `--ngrams-in-ram` went.
+
+Trial record for the code/model-free gates: [pr-1389.md](pr-1389.md).
 
 ---
 
