@@ -2,6 +2,10 @@
 
 Survey of [antirez/ds4](https://github.com/antirez/ds4) pull requests that either **improve performance** or **add functionality** for this target.
 
+> Later PRs and the Qwen4-35B-A3B candidates are covered in
+> [plans/round2-candidates.md](plans/round2-candidates.md), which also applies the
+> staleness and superseded checks that this survey predates.
+
 | | |
 |---|---|
 | Target model | DeepSeek V4.1 Flash **1017** (text + vision) |
