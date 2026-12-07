@@ -128,14 +128,14 @@ cd ~/bin/ds4exp
 git fetch upstream main
 
 # baseline lives in its own worktree (see the note below)
-git worktree add /tmp/campaign/base-tree upstream/main
-cd /tmp/campaign/base-tree
+git worktree add ~/bin/ds4exp/work/base-tree upstream/main
+cd ~/bin/ds4exp/work/base-tree
 make -j"$(sysctl -n hw.ncpu)" && make ds4_test ds4_agent_test
 
 # provenance
-git rev-parse HEAD > /tmp/campaign/base/commit.txt
+git rev-parse HEAD > ~/bin/ds4exp/work/base/commit.txt
 shasum -a 256 ds4 ds4-server ds4-agent ds4-bench ds4-eval ds4_test \
-  ds4_metal.m ds4.c metal/*.metal > /tmp/campaign/base/sha256.txt
+  ds4_metal.m ds4.c metal/*.metal > ~/bin/ds4exp/work/base/sha256.txt
 ```
 
 **Build the baseline in its own worktree, and run each arm from its own tree.**
@@ -144,8 +144,8 @@ shasum -a 256 ds4 ds4-server ds4-agent ds4-bench ds4-eval ds4_test \
 `DS4_METAL_*_SOURCE`). A baseline binary executed from the PR tree would
 silently compile the PR's shaders, and the "baseline" would stop being one.
 
-Everything in Phase 0 below runs **inside `/tmp/campaign/base-tree`**, and later
-arms alternate `cd /tmp/campaign/base-tree` ↔ `cd <PR tree>`.
+Everything in Phase 0 below runs **inside `~/bin/ds4exp/work/base-tree`**, and later
+arms alternate `cd ~/bin/ds4exp/work/base-tree` ↔ `cd <PR tree>`.
 Keep that tree untouched for the whole campaign: a rebuilt baseline is a
 different baseline.
 
@@ -157,23 +157,23 @@ export DS4_TEST_MODEL="$GGUF"
 
 # model-free suite (record pass/fail counts, not just exit status)
 make ds4_test ds4_agent_test test-session-state test-engram test-ssd-cache
-./ds4_test --server                     | tee /tmp/campaign/base/server.txt
-make test-deepseek41-metal              | tee /tmp/campaign/base/ds41metal.txt
-make test-v41-indexer-score             | tee /tmp/campaign/base/indexer.txt
-make test-metal-ssd-experts test-metal-ssd-reuse | tee /tmp/campaign/base/ssd.txt
-./tests/test_deepseek41_gguf "$GGUF"    | tee /tmp/campaign/base/layout.txt
+./ds4_test --server                     | tee ~/bin/ds4exp/work/base/server.txt
+make test-deepseek41-metal              | tee ~/bin/ds4exp/work/base/ds41metal.txt
+make test-v41-indexer-score             | tee ~/bin/ds4exp/work/base/indexer.txt
+make test-metal-ssd-experts test-metal-ssd-reuse | tee ~/bin/ds4exp/work/base/ssd.txt
+./tests/test_deepseek41_gguf "$GGUF"    | tee ~/bin/ds4exp/work/base/layout.txt
 
 # logit identity reference at two small frontiers
 ./ds4-bench -m "$GGUF" --prompt-file speed-bench/promessi_sposi.txt \
   --ctx-start 2048 --ctx-max 4096 --step-incr 2048 --gen-tokens 16 \
   --ssd-streaming --power 100 \
-  --dump-frontier-logits-dir /tmp/campaign/base/logits | tee /tmp/campaign/base/bench.txt
+  --dump-frontier-logits-dir ~/bin/ds4exp/work/base/logits | tee ~/bin/ds4exp/work/base/bench.txt
 
 # speed calibration: baseline vs itself, twice (this defines the noise floor)
 for i in 1 2; do
   ./ds4-bench -m "$GGUF" --prompt-file speed-bench/promessi_sposi.txt \
     --ctx-start 2048 --ctx-max 8192 --step-incr 2048 --gen-tokens 128 \
-    --ssd-streaming --power 100 --csv /tmp/campaign/base/calib-$i.csv
+    --ssd-streaming --power 100 --csv ~/bin/ds4exp/work/base/calib-$i.csv
 done
 ```
 
@@ -182,7 +182,7 @@ frontier**, so 2048 and 4096 are enough for an identity gate.
 
 From `calib-1` vs `calib-2`, per frontier, compute the spread of `gen_tps` and
 `prefill_tps`. That spread **is** the noise floor; write it in
-`/tmp/campaign/noise.txt`. Typical streaming runs are far noisier than resident
+`~/bin/ds4exp/work/noise.txt`. Typical streaming runs are far noisier than resident
 ones, so expect a few percent and set the +2% bar from the data, not from habit.
 
 ---
@@ -235,7 +235,7 @@ git diff main -- . | grep -nE "getenv\(\"DS4_" | head
 ## 5. Phase 2 — build gate
 
 ```sh
-make clean && make -j"$(sysctl -n hw.ncpu)" 2>&1 | tee /tmp/campaign/build-N.log
+make clean && make -j"$(sysctl -n hw.ncpu)" 2>&1 | tee ~/bin/ds4exp/work/build-N.log
 ```
 
 Fail here = stop, record "does not build on arm64 macOS", move on. Also worth
@@ -276,13 +276,13 @@ fixture but reject your checkpoint (the failure class behind
 ./ds4-bench -m "$GGUF" --prompt-file speed-bench/promessi_sposi.txt \
   --ctx-start 2048 --ctx-max 4096 --step-incr 2048 --gen-tokens 16 \
   --ssd-streaming --power 100 \
-  --dump-frontier-logits-dir /tmp/campaign/pr-N/logits
+  --dump-frontier-logits-dir ~/bin/ds4exp/work/pr-N/logits
 
 python3 gguf-tools/quality-testing/compare_frontier_logits.py \
-  /tmp/campaign/base/logits /tmp/campaign/pr-N/logits \
+  ~/bin/ds4exp/work/base/logits ~/bin/ds4exp/work/pr-N/logits \
   --frontiers 2048 4096 --ctx 4096 \
   --model "$GGUF" --backend metal --quality false --quant-bits 2 --vocab 129280 \
-  --output /tmp/campaign/pr-N/frontiers.json
+  --output ~/bin/ds4exp/work/pr-N/frontiers.json
 ```
 
 **Compare against the merge-base build, not against `main`** (see Phase 1).
@@ -350,11 +350,11 @@ run() {  # $1 = tag, $2 = source tree to run from
   ( cd "$2" && ./ds4-bench -m "$GGUF" \
       --prompt-file speed-bench/promessi_sposi.txt \
       --ctx-start 2048 --ctx-max 8192 --step-incr 2048 --gen-tokens 128 \
-      --ssd-streaming --power 100 --csv "/tmp/campaign/pr-N/$1.csv" )
+      --ssd-streaming --power 100 --csv "~/bin/ds4exp/work/pr-N/$1.csv" )
 }
 for i in 1 2 3 4 5; do
-  if [ $((i % 2)) -eq 1 ]; then run "base-$i" /tmp/campaign/base-tree; run "pr-$i" ~/bin/ds4exp
-  else run "pr-$i" ~/bin/ds4exp; run "base-$i" /tmp/campaign/base-tree; fi
+  if [ $((i % 2)) -eq 1 ]; then run "base-$i" ~/bin/ds4exp/work/base-tree; run "pr-$i" ~/bin/ds4exp
+  else run "pr-$i" ~/bin/ds4exp; run "base-$i" ~/bin/ds4exp/work/base-tree; fi
 done
 ```
 
@@ -368,8 +368,8 @@ The project's standard track, for PRs that survive P1/P2 and will be carried:
 ```sh
 ./ds4-bench -m "$GGUF" --prompt-file speed-bench/promessi_sposi.txt \
   --ctx-start 2048 --ctx-max 32768 --step-incr 2048 --gen-tokens 128 \
-  --ssd-streaming --power 100 --csv /tmp/campaign/pr-N/full.csv
-python3 speed-bench/plot_speed.py /tmp/campaign/pr-N/full.csv --title "V4.1 1017 streamed"
+  --ssd-streaming --power 100 --csv ~/bin/ds4exp/work/pr-N/full.csv
+python3 speed-bench/plot_speed.py ~/bin/ds4exp/work/pr-N/full.csv --title "V4.1 1017 streamed"
 ```
 
 ### Streaming-specific hygiene
@@ -525,8 +525,8 @@ and every later PR is cheaper because the baseline is frozen.
 
 ```sh
 # --- baseline
-git worktree add /tmp/campaign/base-tree upstream/main
-cd /tmp/campaign/base-tree && make -j$(sysctl -n hw.ncpu) && make ds4_test ds4_agent_test
+git worktree add ~/bin/ds4exp/work/base-tree upstream/main
+cd ~/bin/ds4exp/work/base-tree && make -j$(sysctl -n hw.ncpu) && make ds4_test ds4_agent_test
 
 # --- take a PR
 git fetch upstream pull/N/head:pr/N && git checkout -B trial/N pr/N
@@ -543,12 +543,12 @@ make test-deepseek41-metal test-v41-indexer-score test-metal-ssd-experts
 ./ds4-bench -m "$GGUF" --ssd-streaming --power 100 \
   --prompt-file speed-bench/promessi_sposi.txt \
   --ctx-start 2048 --ctx-max 4096 --step-incr 2048 --gen-tokens 16 \
-  --dump-frontier-logits-dir /tmp/campaign/pr-N/logits
+  --dump-frontier-logits-dir ~/bin/ds4exp/work/pr-N/logits
 python3 gguf-tools/quality-testing/compare_frontier_logits.py \
-  /tmp/campaign/base/logits /tmp/campaign/pr-N/logits \
+  ~/bin/ds4exp/work/base/logits ~/bin/ds4exp/work/pr-N/logits \
   --frontiers 2048 4096 --ctx 4096 --model "$GGUF" --backend metal \
   --quality false --quant-bits 2 --vocab 129280 \
-  --output /tmp/campaign/pr-N/frontiers.json
+  --output ~/bin/ds4exp/work/pr-N/frontiers.json
 
 # --- speed
 make metal-decode-schedule-bench        # in-build A/B, asserts bit identity
@@ -559,7 +559,7 @@ make metal-decode-schedule-bench        # in-build A/B, asserts bit identity
 ./ds4-bench -m "$GGUF" --ssd-streaming --power 100 \
   --prompt-file speed-bench/promessi_sposi.txt \
   --ctx-start 2048 --ctx-max 8192 --step-incr 2048 --gen-tokens 128 \
-  --csv /tmp/campaign/pr-N/run.csv
+  --csv ~/bin/ds4exp/work/pr-N/run.csv
 
 # --- functional
 ./ds4-server -m "$GGUF" --ssd-streaming --ctx 32768 --power 100 --port 8099
@@ -578,7 +578,7 @@ path is fixed. It runs P2 and prints the median per arm.
 # usage: pr_ab.sh GGUF PRDIR BASEBIN N
 set -eu
 GGUF=$1; PRDIR=$2; BASE=$3; N=${4:-5}
-OUT=/tmp/campaign/ab; mkdir -p "$OUT"
+OUT=~/bin/ds4exp/work/ab; mkdir -p "$OUT"
 run() {
   "$2" -m "$GGUF" --ssd-streaming --power 100 \
     --prompt-file speed-bench/promessi_sposi.txt \
@@ -604,7 +604,7 @@ PR; `plans/pr-1041.md` is the worked example.
 
 ```
 # trial log — DeepSeek V4.1 Flash 1017, M3 Max 128 GB, ds41f-q2, streamed
-# baseline: b3f5018 in /tmp/campaign/base-tree, sha256 in base/sha256.txt
+# baseline: b3f5018 in ~/bin/ds4exp/work/base-tree, sha256 in base/sha256.txt
 # noise floor (baseline vs baseline): gen σ=?, prefill σ=?  (see base/calib-*.csv)
 
 pr     commit   gates              gen_base  gen_pr  dgen%  prefill d%  logits      verdict
